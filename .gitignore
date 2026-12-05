@@ -1,0 +1,16 @@
+
+# Signing keys, secrets & local build outputs
+*.jks
+*.keystore
+keystore.properties
+local.properties
+.env
+*.apk
+*.aab
+.DS_Store
+
+# Project exclude paths
+/.gradle/
+/app/build/
+/app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/
+/build/
