@@ -157,6 +157,7 @@ fun SettingsOverlay(
     onRestoreAutoBackup: () -> Unit = {},
     onChooseBackupFolder: () -> Unit = {},
     onTestPrayerVoice: (Boolean) -> Unit,
+    onTestPrayerMode: (String) -> Unit = {},
     currentLat: Double = 21.4858,
     currentLon: Double = 39.1925,
     onOpenTripHistory: () -> Unit = {},
@@ -307,7 +308,7 @@ fun SettingsOverlay(
                 ) {
                     when (selectedTab) {
                         0 -> ProfileVehiclePane(prefs, prefsRepo, accent, onPickCarPhoto, onOpenOilSetup, onOpenTripHistory)
-                        1 -> PrayerCityPane(prefs, prefsRepo, accent, onTestPrayerVoice)
+                        1 -> PrayerCityPane(prefs, prefsRepo, accent, onTestPrayerVoice, onTestPrayerMode)
                         2 -> AppearanceGlassPane(prefs, prefsRepo, accent)
                         3 -> CalendarsPodsPane(prefs, prefsRepo, accent)
                         4 -> NavMediaPane(prefs, prefsRepo, accent, currentLat, currentLon)
@@ -470,6 +471,13 @@ private fun ProfileVehiclePane(
     }
 
     SettingToggleRow(
+        title = if (isAr) "تنبيه صوتي عند تجاوز السرعة" else "Spoken overspeed warning",
+        checked = prefs.overspeedVoiceAlert,
+        accent = accent,
+        onCheckedChange = { scope.launch { repo.setOverspeedVoiceAlert(it) } }
+    )
+
+        SettingToggleRow(
         title = if (isAr) "وحدة السرعة بالميل (MPH) بدلاً من (كم/س)" else "Use MPH instead of KM/H",
         checked = prefs.useMph,
         accent = accent,
@@ -506,7 +514,8 @@ private fun PrayerCityPane(
     prefs: CockpitPrefs,
     repo: UserPrefsRepository,
     accent: Color,
-    onTestPrayerVoice: (Boolean) -> Unit
+    onTestPrayerVoice: (Boolean) -> Unit,
+    onTestPrayerMode: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val isAr = prefs.isArabic
@@ -553,18 +562,109 @@ private fun PrayerCityPane(
         onCheckedChange = { scope.launch { repo.setPrayerHanafi(it) } }
     )
 
-    SettingToggleRow(
-        title = if (isAr) "تنبيه صوتي عند دخول وقت الصلاة والإقامة بعد 15 دقيقة" else "Arabic female voice alert at Prayer Time & Iqamah (+15 min)",
-        checked = prefs.prayerVoiceAlerts,
-        accent = accent,
-        onCheckedChange = { scope.launch { repo.setPrayerVoiceAlerts(it) } }
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onClick = { onTestPrayerVoice(false) }) {
-            Text(if (isAr) "تجربة صوت الأذان" else "Test Prayer Alert", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        OutlinedButton(onClick = { onTestPrayerVoice(true) }) {
-            Text(if (isAr) "تجربة صوت الإقامة" else "Test Iqamah Alert", color = CockpitColors.Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    HorizontalDivider(color = Color(0x22FFFFFF))
+    SectionTitle(if (isAr) "تنبيهات الصلاة" else "Prayer Alerts", accent)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x1CFFFFFF))
+            .border(1.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. Master Alert Toggle
+        SettingToggleRow(
+            title = if (isAr) "تنبيهات الصلاة" else "Prayer Alerts",
+            checked = prefs.prayerVoiceAlerts,
+            accent = accent,
+            onCheckedChange = { scope.launch { repo.setPrayerVoiceAlerts(it) } }
+        )
+
+        if (prefs.prayerVoiceAlerts) {
+            // 2. Style Selector: Reciting Azan (MP3) vs Sound Voice Alert
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isAr) "أسلوب التنبيه" else "Alert Style",
+                    color = CockpitColors.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectableChip(
+                        label = if (isAr) "أذان" else "Azan",
+                        selected = prefs.prayerAlertStyle == "AZAN_MP3",
+                        accent = accent
+                    ) { scope.launch { repo.setPrayerAlertStyle("AZAN_MP3") } }
+
+                    SelectableChip(
+                        label = if (isAr) "تنبيه صوتي" else "Voice Alert",
+                        selected = prefs.prayerAlertStyle == "VOICE_ALERT",
+                        accent = accent
+                    ) { scope.launch { repo.setPrayerAlertStyle("VOICE_ALERT") } }
+                }
+            }
+
+            // 3. Voice Gender Selector (Male / Female)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isAr) "الصوت" else "Voice",
+                    color = CockpitColors.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectableChip(
+                        label = if (isAr) "رجل" else "Male",
+                        selected = prefs.alertVoiceGender == "MALE",
+                        accent = CockpitColors.Sky
+                    ) { scope.launch { repo.setAlertVoiceGender("MALE") } }
+
+                    SelectableChip(
+                        label = if (isAr) "امرأة" else "Female",
+                        selected = prefs.alertVoiceGender != "MALE",
+                        accent = CockpitColors.Sky
+                    ) { scope.launch { repo.setAlertVoiceGender("FEMALE") } }
+                }
+            }
+
+            // 4. 10-Min Pre-Azan Reminder Toggle
+            SettingToggleRow(
+                title = if (isAr) "تنبيه قبل الأذان بـ 10 دقائق" else "10-Min Pre-Azan Alert",
+                checked = prefs.preAzan10MinAlert,
+                accent = CockpitColors.Gold,
+                onCheckedChange = { scope.launch { repo.setPreAzan10MinAlert(it) } }
+            )
+
+            // 5. Iqamah (+15 min) Toggle
+            SettingToggleRow(
+                title = if (isAr) "تنبيه الإقامة بعد 15 دقيقة" else "Iqamah Alert +15 min",
+                checked = prefs.iqamahAlertEnabled,
+                accent = CockpitColors.Emerald,
+                onCheckedChange = { scope.launch { repo.setIqamahAlertEnabled(it) } }
+            )
+
+            // 6. Test Preview Buttons
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onTestPrayerMode("AZAN") }) {
+                    Text(if (isAr) "تجربة الأذان" else "Test Azan", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(onClick = { onTestPrayerMode("PRE10") }) {
+                    Text(if (isAr) "تجربة قبل 10 د" else "Test -10m", color = CockpitColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(onClick = { onTestPrayerMode("IQAMAH") }) {
+                    Text(if (isAr) "تجربة الإقامة" else "Test Iqamah", color = CockpitColors.Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 

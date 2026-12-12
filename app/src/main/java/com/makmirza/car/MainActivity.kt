@@ -1,4 +1,10 @@
 package com.makmirza.car
+import com.makmirza.car.ui.OtaUpdateAvailableDialog
+import com.makmirza.car.engines.OtaReleaseInfo
+import com.makmirza.car.engines.OtaCheckResult
+import com.makmirza.car.engines.GithubOtaEngine
+import androidx.compose.runtime.DisposableEffect
+import com.makmirza.car.engines.PrayerAudioEngine
 import android.provider.DocumentsContract
 import android.os.Build
 import com.makmirza.car.ui.DetailedWeatherOverlay
@@ -460,6 +466,21 @@ fun MakmirzaCockpitRoot(
     var aiHudOpen by remember { mutableStateOf(false) }
     var restDrivenMinutes by remember { mutableIntStateOf(0) }
     val tripStore = remember { TripHistoryStore(ctx.applicationContext) }
+    val prayerAudio = remember { PrayerAudioEngine(ctx.applicationContext) }
+    var availableOtaRelease by remember { mutableStateOf<OtaReleaseInfo?>(null) }
+
+    LaunchedEffect(prefs.onboardingDone) {
+        if (!prefs.onboardingDone) return@LaunchedEffect
+        delay(8_000L)
+        val res = GithubOtaEngine.checkForUpdate(ctx, manual = false)
+        if (res is OtaCheckResult.UpdateAvailable) {
+            availableOtaRelease = res.release
+        }
+    }
+    val firedPrayerAlertKeys = remember { mutableSetOf<String>() }
+    DisposableEffect(Unit) {
+        onDispose { prayerAudio.release() }
+    }
     var tripList by remember { mutableStateOf(tripStore.loadAll()) }
     var showOilReminder by remember { mutableStateOf(false) }
     var oilReminderShownOnce by remember { mutableStateOf(false) }
@@ -587,9 +608,8 @@ fun MakmirzaCockpitRoot(
         PrayerCalculator.compute(activeLat, activeLon, prefs.prayerMethod, prefs.prayerAsrHanafi, prefs.prayerOffsets)
     }
 
-    LaunchedEffect(nowTick, prayer.prayerMinutes, prefs.prayerVoiceAlerts) {
-        prayerVoiceAlerts.checkAndAnnounce(prayer.prayerMinutes, prefs.prayerVoiceAlerts)
-    }
+    // Replaced by lightweight PrayerAudioEngine scheduler
+
 
     val calNow = remember(nowTick) { Calendar.getInstance() }
     val nowMin = calNow.get(Calendar.HOUR_OF_DAY) * 60 + calNow.get(Calendar.MINUTE)
@@ -635,6 +655,54 @@ fun MakmirzaCockpitRoot(
     val latestActiveLat by rememberUpdatedState(activeLat)
     val latestActiveLon by rememberUpdatedState(activeLon)
     val latestCity by rememberUpdatedState(displayCity)
+
+    // Lightweight 20-second Prayer Scheduler (-10m Pre-Azan, Azan MP3/Voice, +15m Iqamah)
+    val latestPrefsForAudio by rememberUpdatedState(prefs)
+    val latestPrayerForAudio by rememberUpdatedState(prayer)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val prf = latestPrefsForAudio
+            val p = latestPrayerForAudio
+            if (prf.prayerVoiceAlerts) {
+                val cal = Calendar.getInstance()
+                val dayKey = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
+                val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                for (i in 0..4) {
+                    val pMin = p.times.getOrNull(i)?.let { PrayerAudioEngine.parsePrayerTimeMinutes(it, i) } ?: continue
+                    val nameAr = PrayerCalculator.namesAr.getOrElse(i) { "الصلاة" }
+                    val nameEn = PrayerCalculator.namesEn.getOrElse(i) { "Prayer" }
+
+                    if (prf.preAzan10MinAlert && nowMin == pMin - 10) {
+                        if (firedPrayerAlertKeys.add("${dayKey}_${i}_PRE10")) {
+                            prayerAudio.playPreAzan10Min(nameAr, nameEn, prf)
+                        }
+                    }
+                    if (nowMin == pMin) {
+                        if (firedPrayerAlertKeys.add("${dayKey}_${i}_AZAN")) {
+                            prayerAudio.playAzan(nameAr, nameEn, prf)
+                        }
+                    }
+                    if (prf.iqamahAlertEnabled && nowMin == pMin + 15) {
+                        if (firedPrayerAlertKeys.add("${dayKey}_${i}_IQAMAH")) {
+                            prayerAudio.playIqamah(prf)
+                        }
+                    }
+                }
+            }
+            delay(20_000L)
+        }
+    }
+
+    // Optional Spoken Overspeed Warning (only fires when enabled & exceeding limit by 2 km/h)
+    LaunchedEffect(telemetry) {
+     telemetry.state.collect { snap ->
+         val prf = latestPrefsForAudio
+         if (prf.overspeedVoiceAlert && snap.speedKmh >= (prf.speedLimitKmh + 2).toFloat()) {
+             prayerAudio.playOverspeedWarning(prf.speedLimitKmh, prf.useMph, prf)
+         }
+     }
+ }
+
 
     val asrMinForZikr = remember(prayer.times) {
         parsePrayerTimeMinutes(prayer.times.getOrElse(2) { "15:30" }, 15 * 60 + 30, forcePmIfUnder12 = true)
@@ -1020,7 +1088,18 @@ fun MakmirzaCockpitRoot(
                         onExportBackup = onExportBackup,
                         onImportBackup = onImportBackup,
                         onTestPrayerVoice = { isIqamah ->
-                            if (isIqamah) prayerVoiceAlerts.testIqamah() else prayerVoiceAlerts.testAdhan(prayer.nextIndex)
+                            if (isIqamah) {
+                                prayerAudio.playIqamah(prefs)
+                            } else {
+                                prayerAudio.playAzan(prayer.nextNameAr, prayer.nextNameEn, prefs)
+                            }
+                        },
+                        onTestPrayerMode = { mode ->
+                            when (mode) {
+                                "AZAN" -> prayerAudio.playAzan(prayer.nextNameAr, prayer.nextNameEn, prefs)
+                                "PRE10" -> prayerAudio.playPreAzan10Min(prayer.nextNameAr, prayer.nextNameEn, prefs)
+                                "IQAMAH" -> prayerAudio.playIqamah(prefs)
+                            }
                         },
                         currentLat = activeLat,
                         currentLon = activeLon,
@@ -1319,6 +1398,20 @@ fun MakmirzaCockpitRoot(
                         isArabic = prefs.isArabic,
                         accent = accent,
                         onDismiss = { showDetailedWeather = false }
+                    )
+                }
+
+                val otaRel = availableOtaRelease
+                if (otaRel != null && splashDone) {
+                    OtaUpdateAvailableDialog(
+                        release = otaRel,
+                        isArabic = prefs.isArabic,
+                        accent = accent,
+                        onDismiss = { availableOtaRelease = null },
+                        onSkipVersion = {
+                            GithubOtaEngine.dismissTagForAutoCheck(ctx, otaRel.tagName)
+                            availableOtaRelease = null
+                        }
                     )
                 }
 

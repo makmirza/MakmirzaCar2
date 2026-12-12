@@ -1,4 +1,6 @@
 package com.makmirza.car.ui
+import com.makmirza.car.services.SpeedSignalFilter
+import androidx.compose.runtime.collectAsState
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,6 +55,8 @@ fun LuxurySpeedometer(
     onResetTrip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val gpsSignal by SpeedSignalFilter.signalState.collectAsState()
+
     var teleMode by remember { mutableIntStateOf(0) }
     val displaySpeed = if (useMph) telemetry.speedKmh * 0.621371f else telemetry.speedKmh
     val maxScale = if (useMph) 160f else 240f
@@ -249,5 +253,27 @@ fun LuxurySpeedometer(
                 )
             }
         }
-    }
+    
+        if (gpsSignal.hasFix) {
+            val badgeCol = when {
+                gpsSignal.isCoasting -> CockpitColors.Gold
+                gpsSignal.accuracyM in 0f..14f -> CockpitColors.Emerald
+                else -> CockpitColors.Sky
+            }
+            val badgeTxt = when {
+                gpsSignal.isCoasting -> if (isArabic) "ثبات الإشارة" else "COAST"
+                gpsSignal.accuracyM > 0f -> "GPS ±${gpsSignal.accuracyM.toInt()}m"
+                else -> "GPS"
+            }
+            Text(
+                text = badgeTxt,
+                color = badgeCol,
+                fontSize = if (largeMode) 10.sp else 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (largeMode) 10.dp else 4.dp)
+            )
+        }
+}
 }

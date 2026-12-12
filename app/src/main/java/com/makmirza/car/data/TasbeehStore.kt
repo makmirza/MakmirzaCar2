@@ -259,4 +259,41 @@ class TasbeehStore(context: Context) {
         )
         save(restored)
     }
+
+    fun exportRawPrefsJson(): JSONObject {
+        val out = JSONObject()
+        try {
+            for ((k, v) in prefs.all) {
+                val entry = JSONObject()
+                when (v) {
+                    is Boolean -> entry.put("t", "b").put("v", v)
+                    is Int -> entry.put("t", "i").put("v", v)
+                    is Long -> entry.put("t", "l").put("v", v)
+                    is Float -> entry.put("t", "f").put("v", v.toDouble())
+                    is String -> entry.put("t", "s").put("v", v)
+                }
+                if (entry.has("t")) out.put(k, entry)
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+
+    fun importRawPrefsJson(rawObj: JSONObject) {
+        try {
+            val ed = prefs.edit()
+            val keys = rawObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val e = rawObj.optJSONObject(k) ?: continue
+                when (e.optString("t")) {
+                    "b" -> ed.putBoolean(k, e.optBoolean("v"))
+                    "i" -> ed.putInt(k, e.optInt("v"))
+                    "l" -> ed.putLong(k, e.optLong("v"))
+                    "f" -> ed.putFloat(k, e.optDouble("v").toFloat())
+                    "s" -> ed.putString(k, e.optString("v"))
+                }
+            }
+            ed.commit()
+        } catch (_: Throwable) { }
+    }
 }

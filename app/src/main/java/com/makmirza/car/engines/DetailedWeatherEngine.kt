@@ -265,6 +265,9 @@ object DetailedWeatherEngine {
                 astro = astro,
                 fetchedAtMs = nowMs
             )
+            if (cache.size >= 4 && !cache.containsKey(cacheKey)) {
+                cache.entries.minByOrNull { it.value.fetchedAtMs }?.key?.let { cache.remove(it) }
+            }
             cache[cacheKey] = result
             result
         } catch (_: Throwable) {

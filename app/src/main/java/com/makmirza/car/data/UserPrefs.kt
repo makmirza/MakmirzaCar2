@@ -85,6 +85,11 @@ data class CockpitPrefs(
     val batteryExpiryMs: Long = 0L,
     val licenseExpiryMs: Long = 0L,
     val currencyCode: String = "SAR",
+    val prayerAlertStyle: String = "AZAN_MP3",
+    val alertVoiceGender: String = "FEMALE",
+    val iqamahAlertEnabled: Boolean = true,
+    val preAzan10MinAlert: Boolean = true,
+    val overspeedVoiceAlert: Boolean = false,
     val nightDimAuto: Boolean = false,
     val nightDimLevel: Float = 0.35f,
     val homeAddress: String = "",
@@ -262,6 +267,11 @@ class UserPrefsRepository(private val context: Context) {
         val BATTERY_EXP_MS = longPreferencesKey("battery_exp_ms")
         val LICENSE_EXP_MS = longPreferencesKey("license_exp_ms")
         val CURRENCY_CODE = stringPreferencesKey("currency_code")
+        val PRAYER_ALERT_STYLE = stringPreferencesKey("prayer_alert_style")
+        val ALERT_VOICE_GENDER = stringPreferencesKey("alert_voice_gender")
+        val IQAMAH_ALERT_ENABLED = booleanPreferencesKey("iqamah_alert_enabled")
+        val PRE_AZAN_10M_ALERT = booleanPreferencesKey("pre_azan_10m_alert")
+        val OVERSPEED_VOICE_ALERT = booleanPreferencesKey("overspeed_voice_alert")
         val NIGHT_DIM_AUTO = booleanPreferencesKey("night_dim_auto")
         val NIGHT_DIM_LEVEL = floatPreferencesKey("night_dim_level")
         val HOME_ADDR = stringPreferencesKey("home_addr")
@@ -365,6 +375,11 @@ class UserPrefsRepository(private val context: Context) {
             batteryExpiryMs = p[Keys.BATTERY_EXP_MS] ?: 0L,
             licenseExpiryMs = p[Keys.LICENSE_EXP_MS] ?: 0L,
             currencyCode = p[Keys.CURRENCY_CODE] ?: "SAR",
+            prayerAlertStyle = p[Keys.PRAYER_ALERT_STYLE] ?: "AZAN_MP3",
+            alertVoiceGender = p[Keys.ALERT_VOICE_GENDER] ?: "FEMALE",
+            iqamahAlertEnabled = p[Keys.IQAMAH_ALERT_ENABLED] ?: true,
+            preAzan10MinAlert = p[Keys.PRE_AZAN_10M_ALERT] ?: true,
+            overspeedVoiceAlert = p[Keys.OVERSPEED_VOICE_ALERT] ?: false,
             nightDimAuto = p[Keys.NIGHT_DIM_AUTO] ?: false,
             nightDimLevel = p[Keys.NIGHT_DIM_LEVEL] ?: 0.35f,
             homeAddress = p[Keys.HOME_ADDR] ?: "",
@@ -565,6 +580,26 @@ class UserPrefsRepository(private val context: Context) {
                 "LICENSE" -> p[Keys.LICENSE_EXP_MS] = expiryMs
             }
         }
+    }
+
+    suspend fun setPrayerAlertStyle(style: String) {
+        context.dataStore.edit { p -> p[Keys.PRAYER_ALERT_STYLE] = if (style == "VOICE_ALERT") "VOICE_ALERT" else "AZAN_MP3" }
+    }
+
+    suspend fun setAlertVoiceGender(gender: String) {
+        context.dataStore.edit { p -> p[Keys.ALERT_VOICE_GENDER] = if (gender == "MALE") "MALE" else "FEMALE" }
+    }
+
+    suspend fun setIqamahAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { p -> p[Keys.IQAMAH_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setPreAzan10MinAlert(enabled: Boolean) {
+        context.dataStore.edit { p -> p[Keys.PRE_AZAN_10M_ALERT] = enabled }
+    }
+
+    suspend fun setOverspeedVoiceAlert(enabled: Boolean) {
+        context.dataStore.edit { p -> p[Keys.OVERSPEED_VOICE_ALERT] = enabled }
     }
 
     suspend fun setCurrencyCode(code: String) {
@@ -794,6 +829,11 @@ class UserPrefsRepository(private val context: Context) {
         o.put("batteryExpiryMs", c.batteryExpiryMs)
         o.put("licenseExpiryMs", c.licenseExpiryMs)
         o.put("currencyCode", c.currencyCode)
+        o.put("prayerAlertStyle", c.prayerAlertStyle)
+        o.put("alertVoiceGender", c.alertVoiceGender)
+        o.put("iqamahAlertEnabled", c.iqamahAlertEnabled)
+        o.put("preAzan10MinAlert", c.preAzan10MinAlert)
+        o.put("overspeedVoiceAlert", c.overspeedVoiceAlert)
         o.put("nightDimAuto", c.nightDimAuto)
         o.put("nightDimLevel", c.nightDimLevel.toDouble())
         o.put("homeAddress", c.homeAddress)
@@ -839,7 +879,9 @@ class UserPrefsRepository(private val context: Context) {
         o.put("fuelLogs", fuelStore.exportJsonArray())
         o.put("fuelCurrency", fuelStore.getCurrency())
         o.put("trips", TripHistoryStore(context).exportJsonArray())
-        o.put("tasbeeh", TasbeehStore(context).exportJsonObject())
+        val tStore = TasbeehStore(context)
+        o.put("tasbeeh", tStore.exportJsonObject())
+        o.put("tasbeehRawPrefs", tStore.exportRawPrefsJson())
         o.put("weatherCities", WeatherCityStore(context).exportJsonArray())
         encodeCompactCarPhoto(c.carPhotoPath)?.let { o.put("carPhotoBase64", it) }
         return o.toString(2)
@@ -906,6 +948,11 @@ class UserPrefsRepository(private val context: Context) {
                 if (o.has("batteryExpiryMs")) p[Keys.BATTERY_EXP_MS] = o.getLong("batteryExpiryMs")
                 if (o.has("licenseExpiryMs")) p[Keys.LICENSE_EXP_MS] = o.getLong("licenseExpiryMs")
                 if (o.has("currencyCode")) p[Keys.CURRENCY_CODE] = o.getString("currencyCode")
+                if (o.has("prayerAlertStyle")) p[Keys.PRAYER_ALERT_STYLE] = o.getString("prayerAlertStyle")
+                if (o.has("alertVoiceGender")) p[Keys.ALERT_VOICE_GENDER] = o.getString("alertVoiceGender")
+                if (o.has("iqamahAlertEnabled")) p[Keys.IQAMAH_ALERT_ENABLED] = o.getBoolean("iqamahAlertEnabled")
+                if (o.has("preAzan10MinAlert")) p[Keys.PRE_AZAN_10M_ALERT] = o.getBoolean("preAzan10MinAlert")
+                if (o.has("overspeedVoiceAlert")) p[Keys.OVERSPEED_VOICE_ALERT] = o.getBoolean("overspeedVoiceAlert")
                 if (o.has("nightDimAuto")) p[Keys.NIGHT_DIM_AUTO] = o.getBoolean("nightDimAuto")
                 if (o.has("nightDimLevel")) p[Keys.NIGHT_DIM_LEVEL] = o.getDouble("nightDimLevel").toFloat()
                 if (o.has("homeAddress")) p[Keys.HOME_ADDR] = o.getString("homeAddress")
@@ -963,8 +1010,11 @@ class UserPrefsRepository(private val context: Context) {
             if (tripsArr != null) {
                 TripHistoryStore(context).importJsonArray(tripsArr)
             }
+            val tasbeehRaw = root.optJSONObject("tasbeehRawPrefs") ?: o.optJSONObject("tasbeehRawPrefs")
             val tasbeehObj = root.optJSONObject("tasbeeh") ?: o.optJSONObject("tasbeeh")
-            if (tasbeehObj != null) {
+            if (tasbeehRaw != null) {
+                TasbeehStore(context).importRawPrefsJson(tasbeehRaw)
+            } else if (tasbeehObj != null) {
                 TasbeehStore(context).importJsonObject(tasbeehObj)
             }
             val citiesArr = root.optJSONArray("weatherCities") ?: o.optJSONArray("weatherCities")

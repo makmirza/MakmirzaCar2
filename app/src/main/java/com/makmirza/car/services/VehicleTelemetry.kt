@@ -39,6 +39,8 @@ data class TelemetrySnapshot(
 )
 
 class VehicleTelemetry(private val context: Context) : LocationListener, SensorEventListener {
+    private val speedFilter = SpeedSignalFilter()
+
 
     private val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -130,7 +132,7 @@ class VehicleTelemetry(private val context: Context) : LocationListener, SensorE
     }
 
     override fun onLocationChanged(loc: Location) {
-        val rawKmh = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
+        val rawKmh = speedFilter.filterSpeedKmh(loc)
         val cleanKmh = if (rawKmh < 2f) 0f else rawKmh
 
         if (cleanKmh > maxKmh && cleanKmh < 300f) maxKmh = cleanKmh
